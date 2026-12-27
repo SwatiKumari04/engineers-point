@@ -19,11 +19,12 @@ export function useCart(menu) {
 
   const clear = () => setCart({});
 
+  // Items that went out of stock after being added don't count towards the cart.
   const { total, count } = useMemo(() => {
-    const priceOf = Object.fromEntries(menu.map((item) => [item.id, item.price]));
+    const lines = menu.filter((item) => item.available && cart[item.id]);
     return {
-      total: Object.entries(cart).reduce((sum, [id, qty]) => sum + (priceOf[id] ?? 0) * qty, 0),
-      count: Object.keys(cart).length,
+      total: lines.reduce((sum, item) => sum + item.price * cart[item.id], 0),
+      count: lines.length,
     };
   }, [cart, menu]);
 

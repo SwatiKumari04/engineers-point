@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { placeOrder } from "../api/orders.api.js";
-import { useAuth } from "../context/auth-context.js";
+import { confirmOrder, placeOrder } from "../api/orders.api.js";
 import { useCart } from "../hooks/useCart.js";
 import { useMenu } from "../hooks/useMenu.js";
 import Modal from "../components/common/Modal.jsx";
@@ -11,13 +10,13 @@ import CheckoutModal from "../components/menu/CheckoutModal.jsx";
 import MenuGrid from "../components/menu/MenuGrid.jsx";
 
 export default function MenuPage({ onOrderPlaced }) {
-  const { user } = useAuth();
   const { menu, categories } = useMenu();
   const cart = useCart(menu);
 
   const [activeCategory, setActiveCategory] = useState("All");
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [placed, setPlaced] = useState(null); // { droppedItems } after success
+  const [starting, setStarting] = useState(false);
+  const [checkout, setCheckout] = useState(null); // { order, droppedItems } awaiting payment
+  const [placed, setPlaced] = useState(false);
   const [orderError, setOrderError] = useState("");
 
   const inCategory =
@@ -25,18 +24,27 @@ export default function MenuPage({ onOrderPlaced }) {
   // Available items first; out-of-stock ones sink below them in the grid.
   const visibleItems = [...inCategory].sort((a, b) => Number(b.available) - Number(a.available));
   
-  const handleConfirm = async () => {
+  // The server fixes the order and its total before the QR appears, so the
+  // student pays exactly what the order costs.
+  const handleCheckout = async () => {
+    setStarting(true);
     try {
-      const { droppedItems } = await placeOrder({
-        customer: { name: user.name, phone: user.phone, email: user.email },
-        items: cart.toOrderItems(),
-      });
-      cart.clear();
-      setCheckoutOpen(false);
-      setPlaced({ droppedItems });
+      setCheckout(await placeOrder(cart.toOrderItems()));
     } catch (err) {
-      setCheckoutOpen(false);
       setOrderError(err.message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handlePaid = async () => {
+    try {
+      await confirmOrder(checkout.order.id);
+      cart.clear();
+      setCheckout(null);
+      setPlaced(true);
+    } catch (err) {
+      setOrderError(err.message); // checkout stays open, so PAID can be pressed again
     }
   };
 
@@ -47,14 +55,18 @@ export default function MenuPage({ onOrderPlaced }) {
       <MenuGrid items={visibleItems} getQty={cart.getQty} onChangeQty={cart.updateQty} />
 
       {cart.count > 0 && (
-        <CartBar count={cart.count} total={cart.total} onCheckout={() => setCheckoutOpen(true)} />
+        <CartBar count={cart.count} total={cart.total} busy={starting} onCheckout={handleCheckout} />
       )}
 
-      {checkoutOpen && (
+      {checkout && (
         <CheckoutModal
-          total={cart.total}
-          onConfirm={handleConfirm}
-          onClose={() => setCheckoutOpen(false)}
+          total={checkout.order.total}
+          note={
+            checkout.droppedItems.length > 0 &&
+            `Not included (out of stock): ${checkout.droppedItems.join(", ")}`
+          }
+          onConfirm={handlePaid}
+          onClose={() => setCheckout(null)}
         />
       )}
 
@@ -69,9 +81,6 @@ export default function MenuPage({ onOrderPlaced }) {
           }
         >
           <p>Your order has been sent to the kitchen.</p>
-          {placed.droppedItems.length > 0 && (
-            <p>Not included (out of stock): {placed.droppedItems.join(", ")}</p>
-          )}
         </Modal>
       )}
 

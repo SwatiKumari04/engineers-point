@@ -23,6 +23,8 @@ async function request(path, { method = "GET", body, headers } = {}) {
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    // Missing or expired token: AuthProvider listens and returns to the login page.
+    if (res.status === 401) window.dispatchEvent(new Event("ep-unauthorized"));
     const error = new Error(data?.error?.message ?? `Request failed (${res.status})`);
     error.code = data?.error?.code;
     throw error;

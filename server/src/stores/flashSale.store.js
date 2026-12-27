@@ -50,6 +50,15 @@ export const flashSaleStore = {
       { returnDocument: "after", projection: { _id: 0 } },
     ),
 
+  // ATOMIC sweep: same as release, but only if this claim is still older than
+  // the cutoff, so a student who has just re-claimed never loses the new claim.
+  tryReleaseStale: (id, phone, cutoff) =>
+    sales().findOneAndUpdate(
+      { id, [`claimedBy.${phone}.state`]: "PENDING", [`claimedBy.${phone}.at`]: { $lt: cutoff } },
+      { $inc: { stock: 1 }, $unset: { [`claimedBy.${phone}`]: "" } },
+      { returnDocument: "after", projection: { _id: 0 } },
+    ),
+
   setEnded: (id) =>
     sales().findOneAndUpdate(
       { id },

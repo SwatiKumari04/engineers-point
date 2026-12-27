@@ -2,11 +2,12 @@ import { http } from "./http.js";
 
 export const fetchCurrentSales = () => http.get("/flash-sales/current");
 
-export const claimSale = (saleId, customer) => http.post(`/flash-sales/${saleId}/claim`, { customer });
+// The server knows which student is asking from the login token.
+export const claimSale = (saleId) => http.post(`/flash-sales/${saleId}/claim`);
 
-export const confirmSale = (saleId, customer) => http.post(`/flash-sales/${saleId}/confirm`, { customer });
+export const confirmSale = (saleId) => http.post(`/flash-sales/${saleId}/confirm`);
 
-export const releaseSale = (saleId, customer) => http.post(`/flash-sales/${saleId}/release`, { customer });
+export const releaseSale = (saleId) => http.post(`/flash-sales/${saleId}/release`);
 
 export const launchSale = (payload) => http.post("/flash-sales", payload);
 

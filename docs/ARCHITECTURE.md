@@ -21,7 +21,24 @@ Rules I follow to keep the codebase predictable:
 - Prices are never trusted from the client. `orderService.place()` recomputes every line from
   the menu, so a tampered `total` in the request body is simply ignored.
 - Identity is never trusted from the client. The server issues a signed JWT at login; middleware
-  verifies it and reads the role/phone from the token, not from the request.
+  verifies it and reads the role/phone from the token, not from the request. Ordering and
+  flash-sale claims need a student token, and the customer on an order comes from that token.
+
+## Regular orders: reserve, then pay
+
+An order is created before the QR code is shown and confirmed when the student presses PAID:
+
+```
+Proceed  POST /orders              AWAITING_PAYMENT   items and total fixed by the server
+PAID     POST /orders/:id/confirm  PREPARING          now visible to the kitchen
+owner    PATCH /orders/:id/ready   READY
+```
+
+Out-of-stock items are dropped at the first step, so the QR always shows the exact total of the
+order. If an item runs out while the student is paying, the order they paid for still stands.
+Confirming is one atomic conditional update and safe to retry: a second PAID returns the same
+order. Checkouts that are never paid stay `AWAITING_PAYMENT` and are hidden from both order lists.
+PAID is the student's own word; the app does not verify the UPI payment.
 
 ## The flash-sale concurrency problem
 
@@ -57,8 +74,12 @@ MongoDB applies writes to a single document one at a time, so the `stock > 0` ch
 decrement can never interleave. Exactly the stocked quantity wins; the next claim matches
 nothing and `flashSaleService.claim()` returns `409 SOLD_OUT`. Claiming only reserves a unit;
 the order is created when the student pays. `confirm()` (PAID → order) and `release()`
-(CANCEL → unit back) are atomic updates too, so a double-PAID cannot create two orders, and a
-reservation that is never paid is swept back to stock after a short TTL.
+(CANCEL → unit back) are atomic updates too, so a double-PAID cannot create two orders.
+
+A reservation that is never paid is returned to stock after 3 minutes. There is no background
+timer: the sweep runs when someone claims, and also when a sold-out sale is listed. The second
+one matters because a sold-out sale has its Grab button disabled, so no claim could ever arrive
+to free the last unit. The student sees the time left on the payment screen.
 
 Consequences:
 

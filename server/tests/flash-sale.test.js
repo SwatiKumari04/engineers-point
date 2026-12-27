@@ -1,6 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { startTestServer, stopTestServer, testCustomer } from "./helpers.js";
+import { getDb } from "../src/db.js";
+import { startTestServer, stopTestServer, studentToken, testCustomer } from "./helpers.js";
 
 describe("flash sale API", () => {
   let server, api;
@@ -14,6 +15,20 @@ describe("flash sale API", () => {
       admin: true,
       body: { itemId: "mo2", salePrice: 50, stock: 5, durationMinutes: 10, ...overrides },
     });
+
+  // action is "claim", "confirm" or "release"; the student is whoever the token says.
+  const act = (action, saleId, student) =>
+    api(`/flash-sales/${saleId}/${action}`, { method: "POST", token: studentToken(student) });
+
+  // Makes a student's unpaid reservation look `minutes` old.
+  const ageClaim = (saleId, student, minutes) =>
+    getDb().collection("sales").updateOne(
+      { id: saleId },
+      { $set: { [`claimedBy.${student.phone}.at`]: Date.now() - minutes * 60_000 } },
+    );
+
+  const currentSale = async (saleId) =>
+    (await api("/flash-sales/current")).body.find((s) => s.id === saleId);
 
   it("only the owner can launch a sale", async () => {
     const res = await api("/flash-sales", {
@@ -36,7 +51,7 @@ describe("flash sale API", () => {
     // 25 different students fire claims at the same time
     const claims = await Promise.all(
       Array.from({ length: 25 }, (_, i) =>
-        api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: testCustomer(100 + i) } }),
+        act("claim", saleId, testCustomer(100 + i)),
       ),
     );
 
@@ -55,7 +70,7 @@ describe("flash sale API", () => {
     // every winner pays at the QR screen; each reservation becomes an order
     const confirms = await Promise.all(
       Array.from({ length: 25 }, (_, i) =>
-        api(`/flash-sales/${saleId}/confirm`, { method: "POST", body: { customer: testCustomer(100 + i) } }),
+        act("confirm", saleId, testCustomer(100 + i)),
       ),
     );
     const orders = confirms.filter((r) => r.status === 201);
@@ -74,18 +89,18 @@ describe("flash sale API", () => {
     const [alice, bob] = [testCustomer(700), testCustomer(701)];
 
     // Alice reserves the only unit; the sale reads sold out for everyone else
-    assert.equal((await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: alice } })).status, 201);
-    const blocked = await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: bob } });
+    assert.equal((await act("claim", saleId, alice)).status, 201);
+    const blocked = await act("claim", saleId, bob);
     assert.equal(blocked.body.error.code, "SOLD_OUT");
 
     // Alice cancels at the QR screen: the unit is back on sale and Bob wins it
-    const released = await api(`/flash-sales/${saleId}/release`, { method: "POST", body: { customer: alice } });
+    const released = await act("release", saleId, alice);
     assert.equal(released.status, 200);
     assert.equal(released.body.stockLeft, 1);
-    assert.equal((await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: bob } })).status, 201);
+    assert.equal((await act("claim", saleId, bob)).status, 201);
 
     // Alice gave up her unit, so she has nothing to confirm
-    const confirm = await api(`/flash-sales/${saleId}/confirm`, { method: "POST", body: { customer: alice } });
+    const confirm = await act("confirm", saleId, alice);
     assert.equal(confirm.status, 409);
     assert.equal(confirm.body.error.code, "NO_PENDING_CLAIM");
   });
@@ -95,16 +110,64 @@ describe("flash sale API", () => {
     const saleId = launched.body.id;
     const student = testCustomer(800);
 
-    await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: student } });
+    await act("claim", saleId, student);
     await api(`/flash-sales/${saleId}/end`, { method: "PATCH", admin: true });
 
-    const confirmed = await api(`/flash-sales/${saleId}/confirm`, { method: "POST", body: { customer: student } });
+    const confirmed = await act("confirm", saleId, student);
     assert.equal(confirmed.status, 201);
     assert.equal(confirmed.body.order.total, 10);
 
     // paying once is final: a second PAID cannot create a second order
-    const again = await api(`/flash-sales/${saleId}/confirm`, { method: "POST", body: { customer: student } });
+    const again = await act("confirm", saleId, student);
     assert.equal(again.status, 409);
+  });
+
+  it("needs a student login, and nobody can cancel someone else's claim", async () => {
+    const { id: saleId } = (await launchSale({ itemId: "r1", salePrice: 20, stock: 2 })).body;
+    const [alice, mallory] = [testCustomer(710), testCustomer(711)];
+    const claimed = await act("claim", saleId, alice);
+    assert.equal(claimed.status, 201);
+    assert.ok(claimed.body.reservedUntil > Date.now());
+
+    for (const action of ["claim", "confirm", "release"]) {
+      const res = await api(`/flash-sales/${saleId}/${action}`, { method: "POST", body: { customer: alice } });
+      assert.equal(res.status, 401, `${action} without a token`);
+    }
+
+    // Mallory is logged in but names Alice in the body: Alice's claim is untouched
+    const attack = await api(`/flash-sales/${saleId}/release`, {
+      method: "POST",
+      token: studentToken(mallory),
+      body: { customer: alice },
+    });
+    assert.equal(attack.status, 409);
+    assert.equal((await act("confirm", saleId, alice)).status, 201);
+  });
+
+  it("puts an abandoned last unit back on sale without anyone clicking Grab", async () => {
+    const { id: saleId } = (await launchSale({ itemId: "r2", salePrice: 20, stock: 1 })).body;
+    const [alice, bob] = [testCustomer(720), testCustomer(721)];
+    await act("claim", saleId, alice);
+
+    await ageClaim(saleId, alice, 2); // still inside the 3 minutes: stays reserved
+    assert.equal((await currentSale(saleId)).stock, 0);
+
+    // Too old now. Many students poll at once; the unit must come back exactly once.
+    await ageClaim(saleId, alice, 4);
+    await Promise.all(Array.from({ length: 10 }, () => currentSale(saleId)));
+    const sale = await currentSale(saleId);
+    assert.equal(sale.stock, 1);
+    assert.equal(sale.status, "ACTIVE");
+    assert.equal((await act("claim", saleId, bob)).status, 201);
+  });
+
+  it("never takes back a unit that was paid for", async () => {
+    const { id: saleId } = (await launchSale({ itemId: "r3", salePrice: 20, stock: 1 })).body;
+    const student = testCustomer(730);
+    await act("claim", saleId, student);
+    await act("confirm", saleId, student);
+    await ageClaim(saleId, student, 60);
+    assert.equal((await currentSale(saleId)).stock, 0);
   });
 
   it("caps each student at one claim per sale", async () => {
@@ -113,8 +176,8 @@ describe("flash sale API", () => {
     const student = testCustomer(500);
 
     const [first, second] = [
-      await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: student } }),
-      await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: student } }),
+      await act("claim", saleId, student),
+      await act("claim", saleId, student),
     ];
 
     assert.equal(first.status, 201);
@@ -128,7 +191,7 @@ describe("flash sale API", () => {
 
     await api(`/flash-sales/${saleId}/end`, { method: "PATCH", admin: true });
 
-    const res = await api(`/flash-sales/${saleId}/claim`, { method: "POST", body: { customer: testCustomer(600) } });
+    const res = await act("claim", saleId, testCustomer(600));
     assert.equal(res.status, 410);
     assert.equal(res.body.error.code, "SALE_ENDED");
   });

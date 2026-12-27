@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { customerSchema } from "./customer.schema.js";
 
 export const placeOrderSchema = z.object({
-  customer: customerSchema,
   items: z
     .array(
       z.object({

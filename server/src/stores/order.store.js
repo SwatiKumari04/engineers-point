@@ -29,11 +29,26 @@ export const orderStore = {
 
   findById: (id) => orders().findOne({ id }, { projection: { _id: 0 } }),
 
+  // Both lists hide checkouts that were never paid for.
   listAll: () =>
-    orders().find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray(),
+    orders()
+      .find({ status: { $ne: "AWAITING_PAYMENT" } }, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .toArray(),
 
   listByPhone: (phone) =>
-    orders().find({ "customer.phone": phone }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray(),
+    orders()
+      .find({ "customer.phone": phone, status: { $ne: "AWAITING_PAYMENT" } }, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .toArray(),
+
+  // ATOMIC confirm: AWAITING_PAYMENT → PREPARING, only for the student who placed it.
+  tryConfirm: (id, phone) =>
+    orders().findOneAndUpdate(
+      { id, "customer.phone": phone, status: "AWAITING_PAYMENT" },
+      { $set: { status: "PREPARING" } },
+      { returnDocument: "after", projection: { _id: 0 } },
+    ),
 
   // Conditional status change, used by markReady.
   setStatus: (id, status) =>

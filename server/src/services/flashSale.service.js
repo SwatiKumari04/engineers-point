@@ -22,16 +22,16 @@ const toPublic = ({ claimedBy, ...sale }) => ({
 });
 
 // Lazily return units from PENDING claims older than the TTL — no background
-// timer; we sweep right when someone new tries to claim, which is when it matters.
-async function releaseStaleClaims(saleId) {
-  const sale = await flashSaleStore.findById(saleId);
-  if (!sale) return;
+// timer. Returns the sale as it stands after the sweep.
+async function releaseStaleClaims(sale) {
   const cutoff = Date.now() - CLAIM_TTL_MS;
+  let latest = sale;
   for (const [phone, claim] of Object.entries(sale.claimedBy ?? {})) {
     if (claim.state === CLAIM_STATE.PENDING && claim.at < cutoff) {
-      await flashSaleStore.tryRelease(saleId, phone); // atomic: only releases if still PENDING
+      latest = (await flashSaleStore.tryReleaseStale(sale.id, phone, cutoff)) ?? latest;
     }
   }
+  return latest;
 }
 
 export const flashSaleService = {
@@ -60,10 +60,17 @@ export const flashSaleService = {
     }));
   },
 
-  listCurrent: async () =>
-    (await flashSaleStore.listAll())
-      .filter((sale) => sale.status !== SALE_STATUS.ENDED && !isExpired(sale))
-      .map(toPublic),
+  // A sold-out sale has its Grab button disabled, so no claim() can come in to
+  // run the sweep. Students poll this list, so abandoned units are freed here too.
+  async listCurrent() {
+    const live = (await flashSaleStore.listAll()).filter(
+      (sale) => sale.status !== SALE_STATUS.ENDED && !isExpired(sale),
+    );
+    const swept = await Promise.all(
+      live.map((sale) => (sale.stock === 0 ? releaseStaleClaims(sale) : sale)),
+    );
+    return swept.map(toPublic);
+  },
 
   async end(id) {
     const sale = await flashSaleStore.setEnded(id);
@@ -72,13 +79,16 @@ export const flashSaleService = {
   },
 
   async claim(saleId, customer) {
-    await releaseStaleClaims(saleId); // free abandoned reservations first
-    const updated = await flashSaleStore.tryClaim(saleId, customer.phone, Date.now());
-    if (updated) return { stockLeft: updated.stock };
+    const before = await flashSaleStore.findById(saleId);
+    if (!before) throw ApiError.notFound("Flash sale not found");
+    await releaseStaleClaims(before); // free abandoned reservations first
+
+    const now = Date.now();
+    const updated = await flashSaleStore.tryClaim(saleId, customer.phone, now);
+    if (updated) return { stockLeft: updated.stock, reservedUntil: now + CLAIM_TTL_MS };
 
     // The atomic update matched nothing — inspect the sale to return a precise error.
     const sale = await flashSaleStore.findById(saleId);
-    if (!sale) throw ApiError.notFound("Flash sale not found");
     if (sale.status === SALE_STATUS.ENDED || isExpired(sale)) {
       throw ApiError.gone("This flash sale has ended", "SALE_ENDED");
     }

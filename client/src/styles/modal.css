@@ -24,6 +24,7 @@
 .modal-error { color: var(--brand); }
 
 .checkout-total { font-size: 1.4rem; font-weight: bold; }
+.checkout-note { margin: 12px 0; font-size: 0.85rem; color: #666; }
 
 .upi-title { color: var(--accent); margin-bottom: 10px; font-size: 1rem; }
 

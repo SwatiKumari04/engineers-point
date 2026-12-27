@@ -1,7 +1,11 @@
 import { orderService } from "../services/order.service.js";
 
 export const placeOrder = async (req, res) => {
-  res.status(201).json(await orderService.place(req.body));
+  res.status(201).json(await orderService.place({ ...req.body, customer: req.customer }));
+};
+
+export const confirmOrder = async (req, res) => {
+  res.json(await orderService.confirm(req.params.id, req.customer.phone));
 };
 
 export const listMyOrders = async (req, res) => {

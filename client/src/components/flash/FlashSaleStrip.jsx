@@ -1,27 +1,25 @@
 import { useState } from "react";
-import { useAuth } from "../../context/auth-context.js";
 import { useFlashSales } from "../../hooks/useFlashSales.js";
 import Modal from "../common/Modal.jsx";
 import CheckoutModal from "../menu/CheckoutModal.jsx";
 import FlashSaleCard from "./FlashSaleCard.jsx";
 
 export default function FlashSaleStrip() {
-  const { user } = useAuth();
   const { sales, claim, confirm, release } = useFlashSales();
   const [claimingId, setClaimingId] = useState(null);
-  const [paying, setPaying] = useState(null); // sale reserved, awaiting payment
+  const [paying, setPaying] = useState(null); // { sale, reservedUntil } awaiting payment
   const [result, setResult] = useState(null);
 
-  if (sales.length === 0) return null;
-
-  const customer = { name: user.name, phone: user.phone, email: user.email };
+  // The last sale can end while a student is paying. Their reservation is still
+  // honoured, so the payment screen and its result must stay visible.
+  if (sales.length === 0 && !paying && !result) return null;
 
   // Grab reserves one unit; the order is only placed after PAID.
   const handleGrab = async (sale) => {
     setClaimingId(sale.id);
     try {
-      await claim(sale.id, customer);
-      setPaying(sale);
+      const { reservedUntil } = await claim(sale.id);
+      setPaying({ sale, reservedUntil });
     } catch (err) {
       setResult({
         tone: "error",
@@ -34,10 +32,10 @@ export default function FlashSaleStrip() {
   };
 
   const handlePaid = async () => {
-    const sale = paying;
+    const { sale } = paying;
     setPaying(null);
     try {
-      const { order } = await confirm(sale.id, customer);
+      const { order } = await confirm(sale.id);
       setResult({
         tone: "success",
         title: "Deal grabbed",
@@ -50,10 +48,10 @@ export default function FlashSaleStrip() {
 
   // CANCEL returns the reserved unit to the sale; nothing is placed.
   const handleCancel = async () => {
-    const sale = paying;
+    const { sale } = paying;
     setPaying(null);
     try {
-      await release(sale.id, customer);
+      await release(sale.id);
     } catch {
       // The unit could not be returned (e.g. the sale ended); nothing to show.
     }
@@ -71,7 +69,8 @@ export default function FlashSaleStrip() {
       ))}
       {paying && (
         <CheckoutModal
-          total={paying.salePrice}
+          total={paying.sale.salePrice}
+          reservedUntil={paying.reservedUntil}
           payLabel="PAY"
           onConfirm={handlePaid}
           onClose={handleCancel}

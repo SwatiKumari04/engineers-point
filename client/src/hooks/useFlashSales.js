@@ -11,9 +11,9 @@ export function useFlashSales(pollMs = 2000) {
   // Each action refreshes stock whether it succeeded or failed.
   const withRefresh = useCallback(
     (apiCall) =>
-      async (saleId, customer) => {
+      async (saleId) => {
         try {
-          return await apiCall(saleId, customer);
+          return await apiCall(saleId);
         } finally {
           await refresh();
         }

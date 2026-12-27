@@ -10,3 +10,14 @@ export const requireAuth = (req, _res, next) => {
   req.user = user;
   next();
 };
+
+// Student-only guard. Handlers read the customer from the signed token, never
+// from the request body, so nobody can order or claim as another student.
+export const requireStudent = (req, res, next) =>
+  requireAuth(req, res, (err) => {
+    if (err) return next(err);
+    const { role, name, phone, email } = req.user;
+    if (role !== "student") return next(ApiError.unauthorized("Student login required"));
+    req.customer = { name, phone, email };
+    next();
+  });

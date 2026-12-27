@@ -1,6 +1,9 @@
 import { http } from "./http.js";
 
-export const placeOrder = (payload) => http.post("/orders", payload);
+// Reserves the order and its price; it reaches the kitchen on confirmOrder.
+export const placeOrder = (items) => http.post("/orders", { items });
+
+export const confirmOrder = (orderId) => http.post(`/orders/${orderId}/confirm`);
 
 export const fetchMyOrders = () => http.get("/orders/mine");
 

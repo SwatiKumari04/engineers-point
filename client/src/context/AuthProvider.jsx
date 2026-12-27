@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AuthContext } from "./auth-context.js";
 
 const USER_KEY = "ep-user";
@@ -27,6 +27,11 @@ export default function AuthProvider({ children }) {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);
+
+  useEffect(() => {
+    window.addEventListener("ep-unauthorized", logout);
+    return () => window.removeEventListener("ep-unauthorized", logout);
+  }, [logout]);
 
   const value = useMemo(() => ({ user, login, logout }), [user, login, logout]);
 

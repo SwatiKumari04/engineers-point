@@ -9,15 +9,15 @@ export const listCurrentSales = async (_req, res) => {
 };
 
 export const claimSale = async (req, res) => {
-  res.status(201).json(await flashSaleService.claim(req.params.id, req.body.customer));
+  res.status(201).json(await flashSaleService.claim(req.params.id, req.customer));
 };
 
 export const confirmSale = async (req, res) => {
-  res.status(201).json(await flashSaleService.confirm(req.params.id, req.body.customer));
+  res.status(201).json(await flashSaleService.confirm(req.params.id, req.customer));
 };
 
 export const releaseSale = async (req, res) => {
-  res.json(await flashSaleService.release(req.params.id, req.body.customer));
+  res.json(await flashSaleService.release(req.params.id, req.customer));
 };
 
 export const endSale = async (req, res) => {

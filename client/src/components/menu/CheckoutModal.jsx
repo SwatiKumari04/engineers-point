@@ -1,11 +1,24 @@
 import { useState } from "react";
+import { useCountdown } from "../../hooks/useCountdown.js";
 
 const upiQrUrl = (amount) =>
   `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
     `upi://pay?pa=nightcanteen@nitjsr&am=${amount}`,
   )}`;
 
-export default function CheckoutModal({ total, onConfirm, onClose, payLabel = "Pay via UPI" }) {
+function ReservationTimer({ reservedUntil }) {
+  const timeLeft = useCountdown(reservedUntil);
+  return <p className="checkout-note">Reserved for you for {timeLeft}. Pay before it runs out.</p>;
+}
+
+export default function CheckoutModal({
+  total,
+  note,
+  reservedUntil,
+  onConfirm,
+  onClose,
+  payLabel = "Pay via UPI",
+}) {
   const [step, setStep] = useState("select");
   const [placing, setPlacing] = useState(false);
 
@@ -41,6 +54,8 @@ export default function CheckoutModal({ total, onConfirm, onClose, payLabel = "P
             </button>
           </>
         )}
+        {note && <p className="checkout-note">{note}</p>}
+        {reservedUntil && <ReservationTimer reservedUntil={reservedUntil} />}
         <button className="btn btn-danger btn-block" onClick={onClose}>CANCEL</button>
       </div>
     </div>
