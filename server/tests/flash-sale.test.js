@@ -170,6 +170,36 @@ describe("flash sale API", () => {
     assert.equal((await currentSale(saleId)).stock, 0);
   });
 
+  it("keeps sale stock independent of the menu's out-of-stock switch", async () => {
+    const setAvailable = (available) =>
+      api("/menu/c1/availability", { method: "PATCH", admin: true, body: { available } });
+
+    await setAvailable(false);
+    const launched = await launchSale({ itemId: "c1", salePrice: 20, stock: 2 });
+    assert.equal(launched.status, 201, "a sale can start while the menu says out of stock");
+    assert.equal((await act("claim", launched.body.id, testCustomer(740))).status, 201);
+
+    await setAvailable(true);
+    await setAvailable(false);
+    assert.equal((await act("claim", launched.body.id, testCustomer(741))).status, 201);
+  });
+
+  it("puts the unit back on sale when the owner did not receive the money", async () => {
+    const { id: saleId } = (await launchSale({ itemId: "c2", salePrice: 20, stock: 1 })).body;
+    const [alice, bob] = [testCustomer(750), testCustomer(751)];
+    await act("claim", saleId, alice);
+    const { order } = (await act("confirm", saleId, alice)).body;
+    assert.equal(order.status, "VERIFYING");
+    assert.equal((await currentSale(saleId)).stock, 0);
+
+    const notReceived = () =>
+      api(`/orders/${order.id}/payment`, { method: "PATCH", admin: true, body: { received: false } });
+    const both = await Promise.all([notReceived(), notReceived()]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await currentSale(saleId)).stock, 1, "exactly one unit comes back");
+    assert.equal((await act("claim", saleId, bob)).status, 201);
+  });
+
   it("caps each student at one claim per sale", async () => {
     const launched = await launchSale({ itemId: "b3", salePrice: 40, stock: 10 });
     const saleId = launched.body.id;

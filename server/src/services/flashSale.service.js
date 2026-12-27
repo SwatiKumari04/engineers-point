@@ -35,10 +35,11 @@ async function releaseStaleClaims(sale) {
 }
 
 export const flashSaleService = {
+  // Units put on sale are set aside for the sale, so the item's in/out-of-stock
+  // switch in the menu is deliberately not checked here or in claim().
   async launch({ itemId, salePrice, stock, durationMinutes }) {
     const item = await menuStore.findById(itemId);
     if (!item) throw ApiError.notFound("Menu item not found");
-    if (!item.available) throw ApiError.conflict("This item is out of stock");
     if (salePrice >= item.price) {
       throw ApiError.badRequest("Sale price must be lower than the regular price");
     }
@@ -110,7 +111,7 @@ export const flashSaleService = {
       items: [{ itemId: sale.itemId, name: sale.itemName, qty: 1, unitPrice: sale.salePrice }],
       total: sale.salePrice,
       paymentMethod: "UPI",
-      status: ORDER_STATUS.PREPARING,
+      status: ORDER_STATUS.VERIFYING,
       source: ORDER_SOURCE.FLASH_SALE,
       flashSaleId: sale.id,
     });

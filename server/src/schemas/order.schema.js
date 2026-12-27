@@ -11,3 +11,7 @@ export const placeOrderSchema = z.object({
     .min(1, "Cart is empty"),
   paymentMethod: z.literal("UPI").default("UPI"),
 });
+
+export const checkPaymentSchema = z.object({
+  received: z.boolean(),
+});

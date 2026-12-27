@@ -24,21 +24,28 @@ Rules I follow to keep the codebase predictable:
   verifies it and reads the role/phone from the token, not from the request. Ordering and
   flash-sale claims need a student token, and the customer on an order comes from that token.
 
-## Regular orders: reserve, then pay
+## Order lifecycle
 
-An order is created before the QR code is shown and confirmed when the student presses PAID:
+An order is created before the QR code is shown, then moves one step at a time:
 
 ```
-Proceed  POST /orders              AWAITING_PAYMENT   items and total fixed by the server
-PAID     POST /orders/:id/confirm  PREPARING          now visible to the kitchen
-owner    PATCH /orders/:id/ready   READY
+Proceed           student  POST  /orders                AWAITING_PAYMENT  items and total fixed by the server
+PAID              student  POST  /orders/:id/confirm    VERIFYING         now visible to the owner
+Payment received  owner    PATCH /orders/:id/payment    PREPARING         { received: true }
+Not received      owner    PATCH /orders/:id/payment    CANCELLED         { received: false }
+Mark as Ready     owner    PATCH /orders/:id/ready      READY
+Mark as Collected owner    PATCH /orders/:id/collected  COLLECTED         moves to the Collected list
 ```
+
+Flash-sale orders are created by `confirm` on the sale and start at `VERIFYING`. If the owner did
+not receive the money for one, its unit goes back on sale. Every step is one atomic update that
+requires the previous status, so a double click or two owner screens cannot apply it twice.
 
 Out-of-stock items are dropped at the first step, so the QR always shows the exact total of the
 order. If an item runs out while the student is paying, the order they paid for still stands.
 Confirming is one atomic conditional update and safe to retry: a second PAID returns the same
 order. Checkouts that are never paid stay `AWAITING_PAYMENT` and are hidden from both order lists.
-PAID is the student's own word; the app does not verify the UPI payment.
+PAID is only the student's word, so the kitchen waits until the owner has checked their UPI app.
 
 ## The flash-sale concurrency problem
 
@@ -85,6 +92,8 @@ Consequences:
 
 - Stock can never go below zero; the (stock+1)-th click gets `409 SOLD_OUT`.
 - Each phone number can win at most once per sale (`409 ALREADY_CLAIMED`).
+- Sale stock is separate from the menu. Units put on sale are set aside, so marking the item out
+  of stock in the menu neither blocks nor ends its sale.
 - Sales on different items never block each other.
 
 [The stress test](../server/tests/flash-sale.test.js) fires 25 concurrent claims at 5 units and

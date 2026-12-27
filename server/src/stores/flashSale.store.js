@@ -59,6 +59,15 @@ export const flashSaleStore = {
       { returnDocument: "after", projection: { _id: 0 } },
     ),
 
+  // ATOMIC return: the owner never got the money for a CONFIRMED claim, so the
+  // unit goes back and the student may claim again.
+  tryReturnUnit: (id, phone) =>
+    sales().findOneAndUpdate(
+      { id, [`claimedBy.${phone}.state`]: "CONFIRMED" },
+      { $inc: { stock: 1 }, $unset: { [`claimedBy.${phone}`]: "" } },
+      { returnDocument: "after", projection: { _id: 0 } },
+    ),
+
   setEnded: (id) =>
     sales().findOneAndUpdate(
       { id },

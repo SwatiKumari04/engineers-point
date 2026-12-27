@@ -14,5 +14,7 @@
 .status { background: #dff9fb; color: #22a6b3; padding: 2px 10px; border-radius: 10px; font-size: 0.8rem; }
 .status.ready-green { background: var(--success); color: white; animation: pulse 2s infinite; }
 
+.status.cancelled { background: #ffe3e6; color: var(--brand-dark); }
+
 .order-items { color: #666; margin: 8px 0; }
 .order-total { font-weight: bold; margin: 0; }

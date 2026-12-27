@@ -61,6 +61,7 @@ export default function MenuPage({ onOrderPlaced }) {
       {checkout && (
         <CheckoutModal
           total={checkout.order.total}
+          reference={checkout.order.orderNo}
           note={
             checkout.droppedItems.length > 0 &&
             `Not included (out of stock): ${checkout.droppedItems.join(", ")}`
@@ -80,7 +81,7 @@ export default function MenuPage({ onOrderPlaced }) {
             </button>
           }
         >
-          <p>Your order has been sent to the kitchen.</p>
+          <p>The canteen is checking your payment. They start cooking once it is confirmed.</p>
         </Modal>
       )}
 

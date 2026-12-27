@@ -41,6 +41,22 @@ describe("student auth", () => {
     assert.equal(res.body.error.code, "EMAIL_PHONE_MISMATCH");
   });
 
+  it("accepts a password only once, even for two logins at the same moment", async () => {
+    const { devPassword: password } = (await requestPassword()).body;
+    const login = () =>
+      api("/auth/student/login", {
+        method: "POST",
+        body: { email: details.email, phone: details.phone, password },
+      });
+
+    const both = await Promise.all([login(), login()]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 401]);
+
+    const later = await login();
+    assert.equal(later.status, 401);
+    assert.equal(later.body.error.code, "PASSWORD_USED");
+  });
+
   it("rejects a wrong password", async () => {
     await requestPassword();
     const res = await api("/auth/student/login", {

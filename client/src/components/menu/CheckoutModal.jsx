@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useCountdown } from "../../hooks/useCountdown.js";
 
-const upiQrUrl = (amount) =>
+// `reference` shows up in the owner's UPI app, so they can match money to orders.
+const upiQrUrl = (amount, reference) =>
   `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
-    `upi://pay?pa=nightcanteen@nitjsr&am=${amount}`,
+    `upi://pay?pa=nightcanteen@nitjsr&am=${amount}&tn=${encodeURIComponent(reference)}`,
   )}`;
 
 function ReservationTimer({ reservedUntil }) {
@@ -13,6 +14,7 @@ function ReservationTimer({ reservedUntil }) {
 
 export default function CheckoutModal({
   total,
+  reference,
   note,
   reservedUntil,
   onConfirm,
@@ -22,7 +24,7 @@ export default function CheckoutModal({
   const [step, setStep] = useState("select");
   const [placing, setPlacing] = useState(false);
 
-  // PAID sends the order to the kitchen; CANCEL places nothing.
+  // PAID sends the order to the owner to check the payment; CANCEL places nothing.
   const handlePaid = async () => {
     setPlacing(true);
     try {
@@ -47,7 +49,7 @@ export default function CheckoutModal({
           <>
             <h3 className="upi-title">NIT JAMSHEDPUR NIGHT CANTEEN</h3>
             <div className="qr-box">
-              <img src={upiQrUrl(total)} alt="UPI payment QR code" />
+              <img src={upiQrUrl(total, reference)} alt="UPI payment QR code" />
             </div>
             <button className="btn btn-success btn-block" disabled={placing} onClick={handlePaid}>
               {placing ? "Placing order..." : "PAID"}

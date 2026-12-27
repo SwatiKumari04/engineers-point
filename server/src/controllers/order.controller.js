@@ -16,6 +16,14 @@ export const listAllOrders = async (_req, res) => {
   res.json(await orderService.listAll());
 };
 
+export const checkPayment = async (req, res) => {
+  res.json(await orderService.checkPayment(req.params.id, req.body.received));
+};
+
 export const markOrderReady = async (req, res) => {
   res.json(await orderService.markReady(req.params.id));
+};
+
+export const markOrderCollected = async (req, res) => {
+  res.json(await orderService.markCollected(req.params.id));
 };

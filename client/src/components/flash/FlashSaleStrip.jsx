@@ -39,7 +39,7 @@ export default function FlashSaleStrip() {
       setResult({
         tone: "success",
         title: "Deal grabbed",
-        message: `${sale.itemName} is yours for ₹${sale.salePrice}. Order ${order.orderNo} is being prepared.`,
+        message: `${sale.itemName} is yours for ₹${sale.salePrice}. The canteen is checking your payment for order ${order.orderNo}.`,
       });
     } catch (err) {
       setResult({ tone: "error", title: "Could not place order", message: err.message });
@@ -70,6 +70,7 @@ export default function FlashSaleStrip() {
       {paying && (
         <CheckoutModal
           total={paying.sale.salePrice}
+          reference={`Flash ${paying.sale.itemName}`}
           reservedUntil={paying.reservedUntil}
           payLabel="PAY"
           onConfirm={handlePaid}

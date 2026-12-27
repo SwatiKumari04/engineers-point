@@ -42,15 +42,12 @@ export const orderStore = {
       .sort({ createdAt: -1 })
       .toArray(),
 
-  // ATOMIC confirm: AWAITING_PAYMENT → PREPARING, only for the student who placed it.
-  tryConfirm: (id, phone) =>
+  // ATOMIC status change: from → to, only if the order is still in `from` (and,
+  // when a phone is given, only for the student who placed it). Null otherwise.
+  tryMove: ({ id, from, to, phone }) =>
     orders().findOneAndUpdate(
-      { id, "customer.phone": phone, status: "AWAITING_PAYMENT" },
-      { $set: { status: "PREPARING" } },
+      { id, status: from, ...(phone && { "customer.phone": phone }) },
+      { $set: { status: to } },
       { returnDocument: "after", projection: { _id: 0 } },
     ),
-
-  // Conditional status change, used by markReady.
-  setStatus: (id, status) =>
-    orders().findOneAndUpdate({ id }, { $set: { status } }, { returnDocument: "after", projection: { _id: 0 } }),
 };

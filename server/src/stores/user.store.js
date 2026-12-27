@@ -13,4 +13,14 @@ export const userStore = {
     await users().updateOne({ email: user.email }, { $set: user }, { upsert: true });
     return user;
   },
+
+  // ATOMIC: removes the one-time password, only if it is still this one. True for
+  // exactly one caller, so two logins at the same moment can't both use it.
+  async consumePassword(email, passwordHash) {
+    const result = await users().updateOne(
+      { email, passwordHash },
+      { $unset: { passwordHash: "", passwordExpiresAt: "" } },
+    );
+    return result.modifiedCount === 1;
+  },
 };

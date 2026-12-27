@@ -14,6 +14,16 @@ describe("orders API", () => {
   const confirm = (customer, orderId) =>
     api(`/orders/${orderId}/confirm`, { method: "POST", token: studentToken(customer) });
 
+  // An owner step: "payment" (with a body), "ready" or "collected".
+  const step = (orderId, name, body) =>
+    api(`/orders/${orderId}/${name}`, { method: "PATCH", admin: true, body });
+
+  // Places an order and presses PAID, so it is waiting for the owner.
+  const paidOrder = async (customer) => {
+    const { order } = (await place(customer, [{ itemId: "m1", qty: 1 }])).body;
+    return (await confirm(customer, order.id)).body.order;
+  };
+
   const setAvailable = (itemId, available) =>
     api(`/menu/${itemId}/availability`, { method: "PATCH", admin: true, body: { available } });
 
@@ -47,25 +57,25 @@ describe("orders API", () => {
     assert.deepEqual(res.body.order.customer, testCustomer(2));
   });
 
-  it("sends an order to the kitchen only after PAID, and only once", async () => {
+  it("shows an order to the owner only after PAID, and only once", async () => {
     const student = testCustomer(10);
     const { order } = (await place(student, [{ itemId: "m2", qty: 1 }])).body;
-    const kitchen = async () =>
+    const ownerSees = async () =>
       (await api("/orders/all", { admin: true })).body.filter((o) => o.id === order.id);
     const mine = async () => (await api("/orders/mine", { token: studentToken(student) })).body;
 
-    assert.equal((await kitchen()).length, 0, "an unpaid checkout is not a kitchen order");
+    assert.equal((await ownerSees()).length, 0, "an unpaid checkout is not an order yet");
     assert.equal((await mine()).length, 0);
     assert.equal((await confirm(testCustomer(11), order.id)).status, 404, "not someone else's order");
 
     const paid = await confirm(student, order.id);
     assert.equal(paid.status, 200);
-    assert.equal(paid.body.order.status, "PREPARING");
+    assert.equal(paid.body.order.status, "VERIFYING");
 
     const retry = await confirm(student, order.id);
     assert.equal(retry.status, 200);
     assert.equal(retry.body.order.id, order.id);
-    assert.equal((await kitchen()).length, 1);
+    assert.equal((await ownerSees()).length, 1);
     assert.equal((await mine()).length, 1);
   });
 
@@ -129,15 +139,64 @@ describe("orders API", () => {
     assert.equal(res.status, 401);
   });
 
-  it("lets the owner mark an order ready, once", async () => {
+  it("moves an order through payment, ready and collected, each step once and in order", async () => {
+    const { id } = await paidOrder(testCustomer(30));
+    assert.equal((await step(id, "ready")).status, 409, "the kitchen waits for the payment check");
+    assert.equal((await step(id, "collected")).status, 409);
+
+    const steps = [
+      ["payment", { received: true }, "PREPARING"],
+      ["ready", undefined, "READY"],
+      ["collected", undefined, "COLLECTED"],
+    ];
+    for (const [name, body, status] of steps) {
+      const done = await step(id, name, body);
+      assert.equal(done.status, 200, name);
+      assert.equal(done.body.status, status);
+      assert.equal((await step(id, name, body)).status, 409, `${name} twice`);
+    }
+
+    // The student keeps it in My Orders and the owner can still list it.
+    const mine = await api("/orders/mine", { token: studentToken(testCustomer(30)) });
+    assert.equal(mine.body[0].status, "COLLECTED");
     const all = await api("/orders/all", { admin: true });
-    const orderId = all.body[0].id;
+    assert.equal(all.body.find((o) => o.id === id).status, "COLLECTED");
+  });
 
-    const ready = await api(`/orders/${orderId}/ready`, { method: "PATCH", admin: true });
-    assert.equal(ready.status, 200);
-    assert.equal(ready.body.status, "READY");
+  it("cancels an order whose payment was not received", async () => {
+    const student = testCustomer(31);
+    const { id } = await paidOrder(student);
+    const cancelled = await step(id, "payment", { received: false });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.status, "CANCELLED");
 
-    const again = await api(`/orders/${orderId}/ready`, { method: "PATCH", admin: true });
-    assert.equal(again.status, 409);
+    assert.equal((await step(id, "payment", { received: true })).status, 409);
+    assert.equal((await step(id, "ready")).status, 409);
+    assert.equal((await confirm(student, id)).body.order.status, "CANCELLED", "PAID can't revive it");
+  });
+
+  it("lets only the owner check payments", async () => {
+    const student = testCustomer(32);
+    const { id } = await paidOrder(student);
+    const attempt = await api(`/orders/${id}/payment`, {
+      method: "PATCH",
+      token: studentToken(student),
+      body: { received: true },
+    });
+    assert.equal(attempt.status, 401);
+    assert.equal((await step(id, "payment", {})).status, 400, "received is required");
+    assert.equal((await step("nope", "payment", { received: true })).status, 404);
+  });
+
+  it("answers broken JSON with 400, not 500", async () => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/orders`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{bad",
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), {
+      error: { code: "BAD_REQUEST", message: "Request body is not valid JSON" },
+    });
   });
 });

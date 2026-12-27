@@ -5,6 +5,9 @@ import { userStore } from "../stores/user.store.js";
 
 const PASSWORD_TTL_MS = 10 * 60_000;
 
+const passwordUsed = () =>
+  ApiError.unauthorized("Password already used, request a new one", "PASSWORD_USED");
+
 // An email and a phone number form one identity. Once paired, using either
 // one with a different partner is rejected as invalid credentials.
 const assertPairIsConsistent = async (email, phone) => {
@@ -42,12 +45,14 @@ export const authService = {
     if (!user || user.phone !== phone) {
       throw ApiError.unauthorized("Invalid credentials");
     }
+    if (!user.passwordHash) throw passwordUsed();
     if (Date.now() > user.passwordExpiresAt) {
       throw ApiError.unauthorized("Password expired, request a new one", "PASSWORD_EXPIRED");
     }
     if (!verifyPassword(password, user.passwordHash)) {
       throw ApiError.unauthorized("Invalid credentials");
     }
+    if (!(await userStore.consumePassword(user.email, user.passwordHash))) throw passwordUsed();
     return { name: user.name, email: user.email, phone: user.phone, role: "student" };
   },
 };
